@@ -75,12 +75,13 @@ fn register_(sube_kodu: &str, sifre: &str, pc_adi: &str) -> ResultType<()> {
         bail!("Kayıt servisi bu sürümde henüz tanımlı değil.");
     }
     let rustdesk_id = hbb_common::config::Config::get_id();
+    let yerel_ip = local_ip();
     let body = json!({
         "sube_kodu": sube_kodu,
         "sifre": sifre,
         "pc_adi": pc_adi,
         "rustdesk_id": rustdesk_id,
-        "yerel_ip": local_ip(),
+        "yerel_ip": yerel_ip.clone(),
         "isletim_sistemi": hbb_common::whoami::distro(),
     });
 
@@ -89,13 +90,20 @@ fn register_(sube_kodu: &str, sifre: &str, pc_adi: &str) -> ResultType<()> {
         .use_rustls_tls()
         .tls_built_in_root_certs(false)
         .add_root_certificate(ca)
-        .timeout(std::time::Duration::from_secs(20))
+        .connect_timeout(std::time::Duration::from_secs(5))
+        .timeout(std::time::Duration::from_secs(30))
         .build()?;
-    let resp = match client.post(KAYIT_URL).json(&body).send() {
+    // Sunucuyla aynı yerel ağdaysa önce yerel adres denenir (dış adres beklenmez).
+    let (ilk, ikinci) = if yerel_ip.starts_with("192.168.1.") {
+        (KAYIT_URL_LAN, KAYIT_URL)
+    } else {
+        (KAYIT_URL, KAYIT_URL_LAN)
+    };
+    let resp = match client.post(ilk).json(&body).send() {
         Ok(r) => r,
         Err(e) if e.is_connect() || e.is_timeout() => {
-            log::warn!("Kayıt servisine dış adresten ulaşılamadı: {:?}", e);
-            match client.post(KAYIT_URL_LAN).json(&body).send() {
+            log::warn!("Kayıt servisine {} üzerinden ulaşılamadı: {:?}", ilk, e);
+            match client.post(ikinci).json(&body).send() {
                 Ok(r) => r,
                 Err(e) => {
                     log::error!("Kayıt servisine bağlanılamadı: {:?}", e);
@@ -170,35 +178,47 @@ fn install_agent(
     }
     let script = format!(
         r#"$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+$dir = Join-Path $env:ProgramData 'KarekodDESTEK'
+$log = Join-Path $dir 'kurulum.log'
+function Yaz($m) {{ try {{ Add-Content -Path $log -Value ((Get-Date -Format 's') + ' ' + $m) }} catch {{}} }}
 try {{
-  $dir = Join-Path $env:ProgramData 'KarekodDESTEK'
   New-Item -ItemType Directory -Force -Path $dir | Out-Null
-  icacls $dir /inheritance:r /grant:r 'SYSTEM:(OI)(CI)F' 'Administrators:(OI)(CI)F' | Out-Null
+  Yaz 'Kurulum basladi'
+  # SID ile: Turkce Windows'ta 'Administrators' grubu 'Yoneticiler' adini tasir.
+  & icacls.exe $dir /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' | Out-Null
+  Yaz ('icacls klasor: ' + $LASTEXITCODE)
   Set-Content -Path (Join-Path $dir 'cihaz.json') -Encoding UTF8 -Value (@{{ cihaz_token = {token}; rustdesk_id = {id} }} | ConvertTo-Json)
   [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
   $msi = Join-Path $dir 'zabbix_agent2.msi'
+  Yaz 'MSI indiriliyor'
   Invoke-WebRequest -UseBasicParsing -Uri {url} -OutFile $msi
-  if ((Get-FileHash $msi -Algorithm SHA256).Hash -ne {sha}) {{ throw 'MSI özeti uyuşmuyor' }}
-  $agentDir = Join-Path $env:ProgramFiles 'Zabbix Agent 2'
-  New-Item -ItemType Directory -Force -Path $agentDir | Out-Null
-  $pskFile = Join-Path $agentDir 'karekod.psk'
+  $hash = (Get-FileHash $msi -Algorithm SHA256).Hash
+  Yaz ('MSI indirildi, ozet ' + $hash)
+  if ($hash -ne {sha}) {{ throw 'MSI ozeti uyusmuyor' }}
+  $pskFile = Join-Path $dir 'karekod.psk'
   Set-Content -Path $pskFile -Value {psk} -NoNewline -Encoding ASCII
-  icacls $pskFile /inheritance:r /grant:r 'SYSTEM:F' 'Administrators:F' | Out-Null
-  $msiArgs = @('/i', $msi, '/qn', '/norestart',
-    'SERVER=127.0.0.1', ('SERVERACTIVE=' + {zabbix}), ('HOSTNAME=PC-' + {id}),
-    'ENABLEPATH=0', 'TLSCONNECT=psk', 'TLSACCEPT=psk',
-    ('TLSPSKIDENTITY=' + {pskid}), ('TLSPSKFILE=' + $pskFile))
+  $msiLog = Join-Path $dir 'msiexec.log'
+  # Bosluk iceren degerler tirnak icinde verilmeli; Start-Process diziyi tirnaksiz birlestirir.
+  $msiArgs = '/i "' + $msi + '" /qn /norestart /l*v "' + $msiLog + '"' +
+    ' SERVER=127.0.0.1 SERVERACTIVE="' + {zabbix} + '" HOSTNAME="PC-' + {id} + '"' +
+    ' ENABLEPATH=0 TLSCONNECT=psk TLSACCEPT=psk' +
+    ' TLSPSKIDENTITY="' + {pskid} + '" TLSPSKFILE="' + $pskFile + '"'
+  Yaz 'msiexec basliyor'
   $p = Start-Process msiexec.exe -ArgumentList $msiArgs -Wait -PassThru
-  if ($p.ExitCode -ne 0 -and $p.ExitCode -ne 3010) {{ throw ('msiexec ' + $p.ExitCode) }}
-  $conf = Join-Path $agentDir 'zabbix_agent2.conf'
-  if (-not (Select-String -Path $conf -Pattern '^DenyKey=system.run' -Quiet)) {{
+  Yaz ('msiexec cikis kodu: ' + $p.ExitCode)
+  if ($p.ExitCode -ne 0 -and $p.ExitCode -ne 3010) {{ throw ('msiexec ' + $p.ExitCode + ' (ayrinti: ' + $msiLog + ')') }}
+  $conf = Join-Path $env:ProgramFiles 'Zabbix Agent 2\zabbix_agent2.conf'
+  if ((Test-Path $conf) -and -not (Select-String -Path $conf -Pattern '^DenyKey=system.run' -Quiet)) {{
     Add-Content -Path $conf -Value "`r`nDenyKey=system.run[*]"
   }}
-  Restart-Service 'Zabbix Agent 2'
-  Remove-Item $msi -Force
+  $svc = Get-Service | Where-Object {{ $_.Name -like 'Zabbix Agent 2*' -or $_.DisplayName -like 'Zabbix Agent 2*' }} | Select-Object -First 1
+  if ($svc) {{ Restart-Service -Name $svc.Name; Yaz ('Servis yeniden baslatildi: ' + $svc.Name) }} else {{ throw 'Zabbix Agent 2 servisi bulunamadi' }}
+  Remove-Item $msi -Force -ErrorAction SilentlyContinue
+  Yaz 'Kurulum tamam'
   exit 0
 }} catch {{
-  Add-Content -Path (Join-Path $env:ProgramData 'KarekodDESTEK\kurulum.log') -Value $_.ToString()
+  Yaz ('HATA: ' + $_.ToString())
   exit 1
 }} finally {{
   Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue
@@ -219,7 +239,10 @@ try {{
         "karekod-{}.ps1",
         hex::encode(&name.finalize()[..6])
     ));
-    std::fs::write(&path, script)?;
+    // Windows PowerShell 5.1 BOM'suz betiği ANSI okur; UTF-8 BOM ile yazılır.
+    let mut veri = vec![0xEF, 0xBB, 0xBF];
+    veri.extend_from_slice(script.as_bytes());
+    std::fs::write(&path, veri)?;
     let launcher = format!(
         "$p = Start-Process powershell.exe -Verb RunAs -Wait -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File',{}; exit $p.ExitCode",
         ps_quote(&path.to_string_lossy())
@@ -236,7 +259,9 @@ try {{
     let _ = std::fs::remove_file(&path);
     match status {
         Ok(s) if s.success() => Ok(()),
-        Ok(_) => bail!("İzleme bileşeni kurulamadı. Yönetici onayı verildiğinden emin olun."),
+        Ok(_) => bail!(
+            "İzleme bileşeni kurulamadı. Ayrıntı: C:\\ProgramData\\KarekodDESTEK\\kurulum.log"
+        ),
         Err(e) => bail!("İzleme bileşeni başlatılamadı: {}", e),
     }
 }
