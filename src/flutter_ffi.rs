@@ -2559,6 +2559,36 @@ pub fn is_incoming_only() -> SyncReturn<bool> {
     SyncReturn(config::is_incoming_only())
 }
 
+pub fn main_karekod_is_registered() -> SyncReturn<bool> {
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    return SyncReturn(crate::karekod::is_registered());
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    return SyncReturn(true);
+}
+
+pub fn main_karekod_start() -> SyncReturn<bool> {
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    crate::karekod::baslat();
+    SyncReturn(true)
+}
+
+pub fn main_karekod_default_pc_name() -> SyncReturn<String> {
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    return SyncReturn(crate::karekod::default_pc_name());
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    return SyncReturn(String::new());
+}
+
+pub fn main_karekod_register(sube_kodu: String, sifre: String, pc_adi: String) -> String {
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    return crate::karekod::register(sube_kodu, sifre, pc_adi);
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        let _ = (sube_kodu, sifre, pc_adi);
+        return String::new();
+    }
+}
+
 pub fn is_outgoing_only() -> SyncReturn<bool> {
     SyncReturn(config::is_outgoing_only())
 }

@@ -2515,7 +2515,31 @@ pub fn rustdesk_interval(i: Interval) -> ThrottledInterval {
     ThrottledInterval::new(i)
 }
 
+// KAREKOD DESTEK: gömülü kurumsal ayarlar (bkz. KAREKOD.md).
+// Özel istemci yapılandırması (custom.txt) olmadan da her başlangıçta uygulanır.
+pub const KAREKOD_APP_NAME: &str = "KAREKOD-ONE";
+pub const KAREKOD_RENDEZVOUS_SERVER: &str = "78.187.32.82";
+pub const KAREKOD_RELAY_SERVER: &str = "78.187.32.82";
+pub const KAREKOD_RS_PUB_KEY: &str = "t2J4X1G22fwYikoltJO+zJtojvIhD3eBgAQWqNyqaW4=";
+
+fn apply_karekod_builtin_settings() {
+    *config::APP_NAME.write().unwrap() = KAREKOD_APP_NAME.to_owned();
+    // Yalnızca gelen bağlantı: arayüzde sadece ID ve tek kullanımlık şifre görünür.
+    config::HARD_SETTINGS
+        .write()
+        .unwrap()
+        .insert("conn-type".to_owned(), "incoming".to_owned());
+    let mut overwrite = config::OVERWRITE_SETTINGS.write().unwrap();
+    overwrite.insert(
+        "custom-rendezvous-server".to_owned(),
+        KAREKOD_RENDEZVOUS_SERVER.to_owned(),
+    );
+    overwrite.insert("relay-server".to_owned(), KAREKOD_RELAY_SERVER.to_owned());
+    overwrite.insert("key".to_owned(), KAREKOD_RS_PUB_KEY.to_owned());
+}
+
 pub fn load_custom_client() {
+    apply_karekod_builtin_settings();
     #[cfg(debug_assertions)]
     if let Ok(data) = std::fs::read_to_string("./custom.txt") {
         read_custom_client(data.trim());
