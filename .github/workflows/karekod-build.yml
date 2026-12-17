@@ -1,10 +1,10 @@
-# Karekod DESTEK - Windows x64 derlemesi
+# KAREKOD ONE - Windows x64 derlemesi
 #
 # RustDesk 1.5.5'in kendi flutter-build.yml iş akışındaki Windows x64 adımlarından
 # uyarlanmıştır. Farklar: yalnızca x86_64, imzalama yok (sertifika yok), MSI ve
-# portable EXE "KarekodDESTEK" adıyla üretilir, sürüm etiketi (v*) gelince
+# portable EXE "KAREKOD-ONE" adıyla üretilir, sürüm etiketi (v*) gelince
 # GitHub Releases'e yayınlanır.
-name: Karekod DESTEK Windows derlemesi
+name: KAREKOD ONE Windows derlemesi
 
 on:
   push:
@@ -27,7 +27,7 @@ env:
   VCPKG_COMMIT_ID: "9e593bb18ea69cc5095e012465dcd675a822ed0d"
   # Uygulama sürümü upstream RustDesk sürümüdür (Cargo.toml); Karekod revizyonu etikette.
   VERSION: "1.5.5"
-  APP_NAME: "KarekodDESTEK"
+  APP_NAME: "KAREKOD-ONE"
   VCPKG_BINARY_SOURCES: "clear"
 
 jobs:
@@ -126,7 +126,7 @@ jobs:
             exit 1
           fi
 
-      - name: Build Karekod DESTEK
+      - name: Build KAREKOD ONE
         run: |
           python3 .\build.py --portable --flutter --skip-portable-pack --hwcodec --vram
           mv ./flutter/build/windows/x64/runner/Release ./rustdesk
@@ -178,7 +178,7 @@ jobs:
         uses: microsoft/setup-msbuild@6fb02220983dee41ce7ae257b6f4d8f9bf5ed4ce # v2
 
       - name: Build msi
-        # Kurulumda uygulama kendi adıyla (KarekodDESTEK.exe) yer alır; preprocess.py
+        # Kurulumda uygulama kendi adıyla (KAREKOD-ONE.exe) yer alır; preprocess.py
         # dist içinde <app-name>.exe arar.
         continue-on-error: true
         run: |
@@ -210,9 +210,9 @@ jobs:
         uses: softprops/action-gh-release@de2c0eb89ae2a093876385947365aca7b0e5f844 # v1
         with:
           tag_name: ${{ github.ref_name }}
-          name: Karekod DESTEK ${{ github.ref_name }}
+          name: KAREKOD ONE ${{ github.ref_name }}
           body: |
-            Karekod DESTEK, RustDesk ${{ env.VERSION }} tabanlı uzak destek uygulaması.
+            KAREKOD ONE, RustDesk ${{ env.VERSION }} tabanlı uzak destek uygulaması.
             Kaynak kod: bu depo (AGPL-3.0). İmzasız derlemedir; Windows SmartScreen uyarı verebilir.
             Dosya özetleri: SHA256SUMS.txt
           files: |

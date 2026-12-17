@@ -28,9 +28,9 @@ native-windows-gui = {version = "1.0", default-features = false, features = ["an
 
 [package.metadata.winres]
 LegalCopyright = "Copyright © 2026 Purslane Tech Pte. Ltd. All rights reserved."
-ProductName = "Karekod DESTEK"
-OriginalFilename = "KarekodDESTEK.exe"
-FileDescription = "Karekod DESTEK"
+ProductName = "KAREKOD ONE"
+OriginalFilename = "KAREKOD-ONE.exe"
+FileDescription = "KAREKOD ONE"
 #ProductVersion = ""
 
 [target.'cfg(target_os="windows")'.build-dependencies]

@@ -1,4 +1,4 @@
-//! Karekod DESTEK: şube kodu ve şifresiyle cihaz kaydı, ardından salt izleme yapan
+//! KAREKOD ONE: şube kodu ve şifresiyle cihaz kaydı, ardından salt izleme yapan
 //! Zabbix Agent 2 kurulumu. Ayrıntılar: KAREKOD.md.
 use hbb_common::{
     bail,
@@ -171,7 +171,7 @@ fn install_agent(
     let script = format!(
         r#"$ErrorActionPreference = 'Stop'
 try {{
-  $dir = Join-Path $env:ProgramData 'KarekodDESTEK'
+  $dir = Join-Path $env:ProgramData 'KAREKOD-ONE'
   New-Item -ItemType Directory -Force -Path $dir | Out-Null
   icacls $dir /inheritance:r /grant:r 'SYSTEM:(OI)(CI)F' 'Administrators:(OI)(CI)F' | Out-Null
   Set-Content -Path (Join-Path $dir 'cihaz.json') -Encoding UTF8 -Value (@{{ cihaz_token = {token}; rustdesk_id = {id} }} | ConvertTo-Json)
@@ -198,7 +198,7 @@ try {{
   Remove-Item $msi -Force
   exit 0
 }} catch {{
-  Add-Content -Path (Join-Path $env:ProgramData 'KarekodDESTEK\kurulum.log') -Value $_.ToString()
+  Add-Content -Path (Join-Path $env:ProgramData 'KAREKOD-ONE\kurulum.log') -Value $_.ToString()
   exit 1
 }} finally {{
   Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue
