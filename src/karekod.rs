@@ -226,6 +226,134 @@ fn ayar_esitle() {
     }
 }
 
+/// Windows servisinde (SYSTEM) çalışır: ProgramData'daki cihaz token'ıyla ayarları alır,
+/// Zabbix Agent 2'nin PSK kimliği/anahtarı/ServerActive değeri sunucudakinden farklıysa
+/// düzeltip servisi yeniden başlatır (ör. yeniden kayıttan sonra). Şifre durumu bildirilmez
+/// (`uygulanan_surum` gönderilmez); onu kullanıcı arayüzündeki eşitleme yapar.
+#[cfg(windows)]
+pub fn ajan_onarim_baslat() {
+    static BASLADI: std::sync::Once = std::sync::Once::new();
+    BASLADI.call_once(|| {
+        std::thread::spawn(|| {
+            std::thread::sleep(std::time::Duration::from_secs(60));
+            loop {
+                if let Err(e) = ajan_onar() {
+                    log::warn!("Ajan ayar denetimi: {:?}", e);
+                }
+                std::thread::sleep(AYAR_ARALIGI);
+            }
+        });
+    });
+}
+
+#[cfg(windows)]
+fn program_data() -> std::path::PathBuf {
+    std::path::PathBuf::from(
+        std::env::var("ProgramData").unwrap_or_else(|_| "C:\\ProgramData".to_owned()),
+    )
+    .join("KarekodDESTEK")
+}
+
+#[cfg(windows)]
+fn ajan_onar() -> ResultType<()> {
+    let dir = program_data();
+    let cihaz = match std::fs::read_to_string(dir.join("cihaz.json")) {
+        Ok(s) => s,
+        Err(_) => return Ok(()), // kayıt yok
+    };
+    let cihaz: Value = hbb_common::serde_json::from_str(cihaz.trim_start_matches('\u{feff}'))?;
+    let token = cihaz["cihaz_token"].as_str().unwrap_or_default();
+    if token.is_empty() {
+        return Ok(());
+    }
+    let (status, v) = istek("/ayar", &json!({}), Some(token))?;
+    if status != 200 {
+        bail!("ayar yanıtı {}", status);
+    }
+    let (Some(kimlik), Some(psk), Some(zabbix)) = (
+        v["psk_identity"].as_str(),
+        v["psk"].as_str(),
+        v["zabbix_sunucu"].as_str(),
+    ) else {
+        return Ok(()); // eski servis sürümü bu alanları vermez
+    };
+    if kimlik.is_empty() || psk.len() < 32 || !psk.chars().all(|c| c.is_ascii_hexdigit()) {
+        bail!("ayar yanıtında geçersiz PSK");
+    }
+    let zabbix = if zabbix.contains(ZABBIX_LAN) {
+        zabbix.to_owned()
+    } else {
+        format!("{};{}", zabbix, ZABBIX_LAN)
+    };
+    let conf_yolu = std::path::PathBuf::from(
+        std::env::var("ProgramFiles").unwrap_or_else(|_| "C:\\Program Files".to_owned()),
+    )
+    .join("Zabbix Agent 2")
+    .join("zabbix_agent2.conf");
+    let conf = std::fs::read_to_string(&conf_yolu)?;
+    let psk_yolu = dir.join("karekod.psk");
+    let psk_yolu_s = psk_yolu.to_string_lossy().to_string();
+    let istenen = [
+        ("ServerActive", zabbix.as_str()),
+        ("TLSConnect", "psk"),
+        ("TLSAccept", "psk"),
+        ("TLSPSKIdentity", kimlik),
+        ("TLSPSKFile", psk_yolu_s.as_str()),
+    ];
+    let mevcut = |k: &str| {
+        conf.lines()
+            .filter_map(|l| {
+                let (a, b) = l.split_once('=')?;
+                (a.trim() == k).then(|| b.trim().to_owned())
+            })
+            .last()
+    };
+    let conf_farkli = istenen
+        .iter()
+        .any(|(k, d)| mevcut(k).as_deref() != Some(*d));
+    let psk_farkli = std::fs::read_to_string(&psk_yolu)
+        .map(|s| !s.trim().eq_ignore_ascii_case(psk))
+        .unwrap_or(true);
+    if !conf_farkli && !psk_farkli {
+        return Ok(());
+    }
+    log::info!(
+        "Zabbix ajan ayarları güncelleniyor (conf: {}, psk: {})",
+        conf_farkli,
+        psk_farkli
+    );
+    if psk_farkli {
+        std::fs::write(&psk_yolu, psk)?;
+    }
+    if conf_farkli {
+        let mut satirlar: Vec<String> = conf
+            .lines()
+            .filter(|l| {
+                l.split_once('=')
+                    .map(|(a, _)| !istenen.iter().any(|(k, _)| a.trim() == *k))
+                    .unwrap_or(true)
+            })
+            .map(|l| l.to_owned())
+            .collect();
+        for (k, d) in istenen.iter() {
+            satirlar.push(format!("{}={}", k, d));
+        }
+        std::fs::write(&conf_yolu, satirlar.join("\r\n") + "\r\n")?;
+    }
+    let durum = std::process::Command::new("powershell.exe")
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "Restart-Service -Name 'Zabbix Agent 2' -Force",
+        ])
+        .status()?;
+    if !durum.success() {
+        bail!("Zabbix Agent 2 yeniden başlatılamadı");
+    }
+    Ok(())
+}
+
 /// Uygulama açılışında bir kez çağrılır: hemen, sonra 5 dakikada bir ayarları eşitler.
 pub fn baslat() {
     static BASLADI: std::sync::Once = std::sync::Once::new();
@@ -295,13 +423,20 @@ try {{
   Yaz 'msiexec basliyor'
   $p = Start-Process msiexec.exe -ArgumentList $msiArgs -Wait -PassThru
   Yaz ('msiexec cikis kodu: ' + $p.ExitCode)
-  if ($p.ExitCode -ne 0 -and $p.ExitCode -ne 3010) {{ throw ('msiexec ' + $p.ExitCode + ' (ayrinti: ' + $msiLog + ')') }}
+  # 1638: ajan zaten kurulu (yeniden kayit). Ayarlar asagida her durumda yeniden yazilir.
+  if ($p.ExitCode -ne 0 -and $p.ExitCode -ne 3010 -and $p.ExitCode -ne 1638) {{ throw ('msiexec ' + $p.ExitCode + ' (ayrinti: ' + $msiLog + ')') }}
   $conf = Join-Path $env:ProgramFiles 'Zabbix Agent 2\zabbix_agent2.conf'
-  if ((Test-Path $conf) -and -not (Select-String -Path $conf -Pattern '^DenyKey=system.run' -Quiet)) {{
-    Add-Content -Path $conf -Value "`r`nDenyKey=system.run[*]"
-  }}
+  if (-not (Test-Path $conf)) {{ throw ('Ajan ayar dosyasi yok: ' + $conf) }}
+  $ayar = [ordered]@{{ 'Server' = '127.0.0.1'; 'ServerActive' = {zabbix}; 'Hostname' = ('PC-' + {id});
+    'TLSConnect' = 'psk'; 'TLSAccept' = 'psk'; 'TLSPSKIdentity' = {pskid}; 'TLSPSKFile' = $pskFile;
+    'DenyKey' = 'system.run[*]' }}
+  $satirlar = @(Get-Content -Path $conf | Where-Object {{
+    $s = $_; -not ($ayar.Keys | Where-Object {{ $s -match ('^\s*' + [regex]::Escape($_) + '\s*=') }}) }})
+  foreach ($k in $ayar.Keys) {{ $satirlar += ($k + '=' + $ayar[$k]) }}
+  Set-Content -Path $conf -Value $satirlar -Encoding ASCII
+  Yaz 'Ajan ayarlari yazildi'
   $svc = Get-Service | Where-Object {{ $_.Name -like 'Zabbix Agent 2*' -or $_.DisplayName -like 'Zabbix Agent 2*' }} | Select-Object -First 1
-  if ($svc) {{ Restart-Service -Name $svc.Name; Yaz ('Servis yeniden baslatildi: ' + $svc.Name) }} else {{ throw 'Zabbix Agent 2 servisi bulunamadi' }}
+  if ($svc) {{ Restart-Service -Name $svc.Name -Force; Yaz ('Servis yeniden baslatildi: ' + $svc.Name) }} else {{ throw 'Zabbix Agent 2 servisi bulunamadi' }}
   Remove-Item $msi -Force -ErrorAction SilentlyContinue
   Yaz 'Kurulum tamam'
   exit 0

@@ -33,6 +33,12 @@ bağlantı uyarısı açık kalır). Uygulama açılışta ve 5 dakikada bir
 sürüm büyükse yeni şifreyi uygular. 401 → yerel kayıt silinir, kayıt ekranı yeniden açılır
 (src/karekod.rs `baslat`, flutter `karekodBaslat`).
 
+Ajan onarımı: Windows servisi (SYSTEM, `--server`) 5 dakikada bir
+`%ProgramData%\KarekodDESTEK\cihaz.json` içindeki token ile `/ayar`'ı `{}` gövdesiyle
+çağırır; yanıttaki `psk_identity`/`psk`/`zabbix_sunucu` ajan conf'u veya `karekod.psk` ile
+uyuşmuyorsa düzeltip "Zabbix Agent 2"yi yeniden başlatır (`ajan_onarim_baslat`).
+Kurulum betiği de yeniden kayıtta (msiexec 1638) conf'u her durumda yeniden yazar.
+
 ## Logo değiştirme
 
 Kare bir PNG ile (tercihen 1024×1024):
