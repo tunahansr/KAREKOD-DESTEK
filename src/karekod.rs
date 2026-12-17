@@ -28,8 +28,12 @@ MAoGCCqGSM49BAMCA0gAMEUCIFS2gjMikIGDU6fI7d84ZSAEzFQ2RZlRuHeMqoZJ
 mvCUAiEAx3BCTdtc/BtW0llvztjicM/w68wQA4sbNR1+Lxa4oB0=
 -----END CERTIFICATE-----\n";
 /// Zabbix Agent 2 (Windows amd64, OpenSSL) resmî MSI adresi ve SHA-256 özeti.
-const AGENT_MSI_URL: &str = "";
-const AGENT_MSI_SHA256: &str = "";
+const AGENT_MSI_URL: &str =
+    "https://cdn.zabbix.com/zabbix/binaries/stable/8.0/8.0.0/zabbix_agent2-8.0.0-windows-amd64-openssl.msi";
+const AGENT_MSI_SHA256: &str = "fce3ee0c5921b124ab6d8481bae5d3b822f0cb84ee761428c9db29ec0be7a237";
+/// Dış adrese ofis içinden ulaşılamadığında aynı Zabbix sunucusunun yerel adresi.
+/// ServerActive'de ";" aynı sunucunun yedek adreslerini ayırır ("," ayrı sunucular demektir).
+const ZABBIX_LAN: &str = "192.168.1.152:10051";
 
 const OPTION_HOSTID: &str = "karekod-hostid";
 const OPTION_SUBE: &str = "karekod-sube";
@@ -126,7 +130,12 @@ fn register_(sube_kodu: &str, sifre: &str, pc_adi: &str) -> ResultType<()> {
         bail!("Sunucudan geçersiz anahtar geldi.");
     }
 
-    install_agent(&rustdesk_id, token, psk_identity, psk, zabbix)?;
+    let zabbix = if zabbix.contains(ZABBIX_LAN) {
+        zabbix.to_owned()
+    } else {
+        format!("{};{}", zabbix, ZABBIX_LAN)
+    };
+    install_agent(&rustdesk_id, token, psk_identity, psk, &zabbix)?;
     LocalConfig::set_option(OPTION_HOSTID.to_owned(), hostid);
     LocalConfig::set_option(OPTION_SUBE.to_owned(), sube_kodu.to_owned());
     Ok(())
@@ -166,6 +175,7 @@ try {{
   New-Item -ItemType Directory -Force -Path $dir | Out-Null
   icacls $dir /inheritance:r /grant:r 'SYSTEM:(OI)(CI)F' 'Administrators:(OI)(CI)F' | Out-Null
   Set-Content -Path (Join-Path $dir 'cihaz.json') -Encoding UTF8 -Value (@{{ cihaz_token = {token}; rustdesk_id = {id} }} | ConvertTo-Json)
+  [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
   $msi = Join-Path $dir 'zabbix_agent2.msi'
   Invoke-WebRequest -UseBasicParsing -Uri {url} -OutFile $msi
   if ((Get-FileHash $msi -Algorithm SHA256).Hash -ne {sha}) {{ throw 'MSI özeti uyuşmuyor' }}
