@@ -37,6 +37,10 @@ const ZABBIX_LAN: &str = "192.168.1.152:10051";
 
 const OPTION_HOSTID: &str = "karekod-hostid";
 const OPTION_SUBE: &str = "karekod-sube";
+const OPTION_TOKEN: &str = "karekod-cihaz-token";
+const OPTION_SIFRE_SURUM: &str = "karekod-sifre-surum";
+/// Panelden verilen kalıcı şifrenin kontrol aralığı.
+const AYAR_ARALIGI: std::time::Duration = std::time::Duration::from_secs(300);
 
 pub fn is_registered() -> bool {
     // Agent MSI tanımlı olmayan derlemede ekran gösterilmez.
@@ -81,43 +85,17 @@ fn register_(sube_kodu: &str, sifre: &str, pc_adi: &str) -> ResultType<()> {
         "sifre": sifre,
         "pc_adi": pc_adi,
         "rustdesk_id": rustdesk_id,
-        "yerel_ip": yerel_ip.clone(),
+        "yerel_ip": yerel_ip,
         "isletim_sistemi": hbb_common::whoami::distro(),
     });
 
-    let ca = reqwest::Certificate::from_pem(KAYIT_CA_PEM.as_bytes())?;
-    let client = reqwest::blocking::Client::builder()
-        .use_rustls_tls()
-        .tls_built_in_root_certs(false)
-        .add_root_certificate(ca)
-        .connect_timeout(std::time::Duration::from_secs(5))
-        .timeout(std::time::Duration::from_secs(30))
-        .build()?;
-    // Sunucuyla aynı yerel ağdaysa önce yerel adres denenir (dış adres beklenmez).
-    let (ilk, ikinci) = if yerel_ip.starts_with("192.168.1.") {
-        (KAYIT_URL_LAN, KAYIT_URL)
-    } else {
-        (KAYIT_URL, KAYIT_URL_LAN)
-    };
-    let resp = match client.post(ilk).json(&body).send() {
+    let (status, v) = match istek("", &body, None) {
         Ok(r) => r,
-        Err(e) if e.is_connect() || e.is_timeout() => {
-            log::warn!("Kayıt servisine {} üzerinden ulaşılamadı: {:?}", ilk, e);
-            match client.post(ikinci).json(&body).send() {
-                Ok(r) => r,
-                Err(e) => {
-                    log::error!("Kayıt servisine bağlanılamadı: {:?}", e);
-                    bail!("Sunucuya bağlanılamadı. İnternet bağlantınızı kontrol edin.");
-                }
-            }
-        }
         Err(e) => {
             log::error!("Kayıt servisine bağlanılamadı: {:?}", e);
             bail!("Sunucuya bağlanılamadı. İnternet bağlantınızı kontrol edin.");
         }
     };
-    let status = resp.status().as_u16();
-    let v: Value = resp.json().unwrap_or(Value::Null);
     if status != 200 {
         let hata = v["hata"].as_str().unwrap_or("Kayıt başarısız oldu.");
         bail!("{}", hata);
@@ -144,9 +122,119 @@ fn register_(sube_kodu: &str, sifre: &str, pc_adi: &str) -> ResultType<()> {
         format!("{};{}", zabbix, ZABBIX_LAN)
     };
     install_agent(&rustdesk_id, token, psk_identity, psk, &zabbix)?;
+    LocalConfig::set_option(OPTION_TOKEN.to_owned(), token.to_owned());
+    LocalConfig::set_option(OPTION_SIFRE_SURUM.to_owned(), String::new());
     LocalConfig::set_option(OPTION_HOSTID.to_owned(), hostid);
     LocalConfig::set_option(OPTION_SUBE.to_owned(), sube_kodu.to_owned());
+    // Kalıcı şifre: başaramazsa arka plandaki eşitleme yeniden dener.
+    sifre_yanitini_uygula(&v);
     Ok(())
+}
+
+fn istemci() -> ResultType<reqwest::blocking::Client> {
+    let ca = reqwest::Certificate::from_pem(KAYIT_CA_PEM.as_bytes())?;
+    Ok(reqwest::blocking::Client::builder()
+        .use_rustls_tls()
+        .tls_built_in_root_certs(false)
+        .add_root_certificate(ca)
+        .connect_timeout(std::time::Duration::from_secs(5))
+        .timeout(std::time::Duration::from_secs(30))
+        .build()?)
+}
+
+/// Kayıt servisine POST; sunucuyla aynı yerel ağdaysa önce yerel adres denenir,
+/// bağlanılamazsa diğer adrese geçilir. `yol` "/ayar" gibi bir ektir.
+fn istek(yol: &str, body: &Value, token: Option<&str>) -> ResultType<(u16, Value)> {
+    let client = istemci()?;
+    let (ilk, ikinci) = if local_ip().starts_with("192.168.1.") {
+        (KAYIT_URL_LAN, KAYIT_URL)
+    } else {
+        (KAYIT_URL, KAYIT_URL_LAN)
+    };
+    let gonder = |taban: &str| {
+        let mut r = client.post(format!("{}{}", taban, yol)).json(body);
+        if let Some(t) = token {
+            r = r.bearer_auth(t);
+        }
+        r.send()
+    };
+    let resp = match gonder(ilk) {
+        Ok(r) => r,
+        Err(e) if e.is_connect() || e.is_timeout() => {
+            log::warn!("Kayıt servisine {} üzerinden ulaşılamadı: {:?}", ilk, e);
+            gonder(ikinci)?
+        }
+        Err(e) => return Err(e.into()),
+    };
+    let status = resp.status().as_u16();
+    Ok((status, resp.json().unwrap_or(Value::Null)))
+}
+
+fn sayi(v: &Value) -> Option<i64> {
+    match v {
+        Value::Number(n) => n.as_i64(),
+        Value::String(s) => s.trim().parse().ok(),
+        _ => None,
+    }
+}
+
+/// Yanıttaki "rustdesk_sifre"/"sifre_surum" yeniyse kalıcı şifre olarak uygular.
+/// Şifre bağlantı uyarısını kapatmaz; yalnızca tek kullanımlık şifreye ek olarak geçerli olur.
+fn sifre_yanitini_uygula(v: &Value) {
+    let (Some(sifre), Some(surum)) = (v["rustdesk_sifre"].as_str(), sayi(&v["sifre_surum"])) else {
+        return;
+    };
+    let yerel = LocalConfig::get_option(OPTION_SIFRE_SURUM)
+        .parse::<i64>()
+        .unwrap_or(0);
+    if sifre.is_empty() || surum <= yerel {
+        return;
+    }
+    if let Err(e) = crate::ipc::set_permanent_password(sifre.to_owned()) {
+        log::error!("Kalıcı şifre uygulanamadı: {:?}", e);
+        return;
+    }
+    // Hem tek kullanımlık hem kalıcı şifre kabul edilsin.
+    crate::ipc::set_option("verification-method", "use-both-passwords");
+    LocalConfig::set_option(OPTION_SIFRE_SURUM.to_owned(), surum.to_string());
+    log::info!("Kalıcı şifre sürüm {} uygulandı", surum);
+}
+
+fn ayar_esitle() {
+    let token = LocalConfig::get_option(OPTION_TOKEN);
+    if token.is_empty() || LocalConfig::get_option(OPTION_HOSTID).is_empty() {
+        return;
+    }
+    let uygulanan = LocalConfig::get_option(OPTION_SIFRE_SURUM)
+        .parse::<i64>()
+        .unwrap_or(0);
+    match istek(
+        "/ayar",
+        &json!({ "uygulanan_surum": uygulanan }),
+        Some(&token),
+    ) {
+        Ok((200, v)) => sifre_yanitini_uygula(&v),
+        Ok((401, _)) => {
+            // Kayıt başka yerden yenilenmiş ya da silinmiş: kayıt ekranı yeniden açılır.
+            log::warn!("Cihaz kaydı geçersiz, yeniden kayıt gerekiyor");
+            for k in [OPTION_TOKEN, OPTION_HOSTID, OPTION_SIFRE_SURUM] {
+                LocalConfig::set_option(k.to_owned(), String::new());
+            }
+        }
+        Ok((s, _)) => log::warn!("Ayar eşitleme yanıtı: {}", s),
+        Err(e) => log::warn!("Ayar eşitlenemedi: {:?}", e),
+    }
+}
+
+/// Uygulama açılışında bir kez çağrılır: hemen, sonra 5 dakikada bir ayarları eşitler.
+pub fn baslat() {
+    static BASLADI: std::sync::Once = std::sync::Once::new();
+    BASLADI.call_once(|| {
+        std::thread::spawn(|| loop {
+            ayar_esitle();
+            std::thread::sleep(AYAR_ARALIGI);
+        });
+    });
 }
 
 fn local_ip() -> String {

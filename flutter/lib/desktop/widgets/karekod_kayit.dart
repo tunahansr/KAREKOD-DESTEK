@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common.dart';
@@ -5,6 +7,18 @@ import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:get/get.dart';
 
 bool _gosteriliyor = false;
+Timer? _denetim;
+
+/// Açılışta çağrılır: ayar eşitlemesini başlatır ve kayıt geçersiz olursa
+/// (ör. başka yerden yeniden kayıt) kayıt ekranını yeniden açar.
+void karekodBaslat(BuildContext context) {
+  if (!isWindows) return;
+  bind.mainKarekodStart();
+  karekodKayitGerekirseGoster(context);
+  _denetim ??= Timer.periodic(const Duration(minutes: 1), (_) {
+    if (context.mounted) karekodKayitGerekirseGoster(context);
+  });
+}
 
 /// Karekod DESTEK: kayıtlı değilse şube kodu, şifre ve bilgisayar adı ister.
 Future<void> karekodKayitGerekirseGoster(BuildContext context) async {

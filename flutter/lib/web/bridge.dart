@@ -1712,6 +1712,10 @@ class RustdeskImpl {
     return true;
   }
 
+  bool mainKarekodStart({dynamic hint}) {
+    return true;
+  }
+
   String mainKarekodDefaultPcName({dynamic hint}) {
     return '';
   }

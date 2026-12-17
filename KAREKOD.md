@@ -24,6 +24,15 @@ Lisans ve telif bildirimleri (LICENCE, Windows dosya bilgisindeki LegalCopyright
 
 Bu ikisi gizli değildir. Sunucunun gizli anahtarı (`id_ed25519`) yalnızca sunucuda durur ve bu depoya girmez.
 
+## Panelden kalıcı şifre
+
+Kayıt yanıtındaki `rustdesk_sifre` + `sifre_surum`, RustDesk kalıcı şifresi olarak
+servise (IPC) uygulanır; doğrulama `use-both-passwords` (tek kullanımlık şifre de geçerli,
+bağlantı uyarısı açık kalır). Uygulama açılışta ve 5 dakikada bir
+`POST /kayit/api/cihaz/ayar` (Bearer cihaz_token, `{"uygulanan_surum": n}`) çağırır;
+sürüm büyükse yeni şifreyi uygular. 401 → yerel kayıt silinir, kayıt ekranı yeniden açılır
+(src/karekod.rs `baslat`, flutter `karekodBaslat`).
+
 ## Logo değiştirme
 
 Kare bir PNG ile (tercihen 1024×1024):

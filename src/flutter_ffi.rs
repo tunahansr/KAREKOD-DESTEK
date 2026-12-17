@@ -2566,6 +2566,12 @@ pub fn main_karekod_is_registered() -> SyncReturn<bool> {
     return SyncReturn(true);
 }
 
+pub fn main_karekod_start() -> SyncReturn<bool> {
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    crate::karekod::baslat();
+    SyncReturn(true)
+}
+
 pub fn main_karekod_default_pc_name() -> SyncReturn<String> {
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     return SyncReturn(crate::karekod::default_pc_name());
