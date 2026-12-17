@@ -45,8 +45,8 @@ class _KarekodKayitDialogState extends State<_KarekodKayitDialog> {
 
   Future<void> _kaydet() async {
     if (_bekliyor) return;
-    if (!RegExp(r'^[0-9]{4}$').hasMatch(_sube.text)) {
-      setState(() => _hata = 'Şube kodu 4 rakam olmalı.');
+    if (!RegExp(r'^[A-Z0-9]{4,6}$').hasMatch(_sube.text)) {
+      setState(() => _hata = 'Şube kodu 4-6 harf veya rakam olmalı.');
       return;
     }
     if (!RegExp(r'^[0-9]{5}$').hasMatch(_sifre.text)) {
@@ -102,11 +102,13 @@ class _KarekodKayitDialogState extends State<_KarekodKayitDialog> {
             const Text(
                 'Karekod Bilişim\'in verdiği şube kodunu ve şifresini girin.')
                 .marginOnly(bottom: 12),
-            _alan('Şube kodu (4 rakam)', _sube,
+            _alan('Şube kodu', _sube,
                 odak: true,
-                maxLength: 4,
-                klavye: TextInputType.number,
-                formatters: [FilteringTextInputFormatter.digitsOnly]),
+                maxLength: 6,
+                formatters: [
+                  FilteringTextInputFormatter.allow(RegExp(r'[A-Za-z0-9]')),
+                  _BuyukHarf(),
+                ]),
             _alan('Şube şifresi (5 rakam)', _sifre,
                 gizli: true,
                 maxLength: 5,
@@ -127,5 +129,13 @@ class _KarekodKayitDialogState extends State<_KarekodKayitDialog> {
         ),
       ],
     );
+  }
+}
+
+class _BuyukHarf extends TextInputFormatter {
+  @override
+  TextEditingValue formatEditUpdate(
+      TextEditingValue oldValue, TextEditingValue newValue) {
+    return newValue.copyWith(text: newValue.text.toUpperCase());
   }
 }
