@@ -130,6 +130,8 @@ jobs:
         run: |
           python3 .\build.py --portable --flutter --skip-portable-pack --hwcodec --vram
           mv ./flutter/build/windows/x64/runner/Release ./rustdesk
+          # Kurulum, uygulamayı <uygulama adı>.exe olarak arar (src/platform/windows.rs).
+          mv ./rustdesk/rustdesk.exe ./rustdesk/${{ env.APP_NAME }}.exe
 
           Invoke-WebRequest -Uri https://github.com/rustdesk-org/rdev/releases/download/usbmmidd_v2/usbmmidd_v2.zip -OutFile usbmmidd_v2.zip
           if ((Get-FileHash usbmmidd_v2.zip -Algorithm SHA256).Hash -ne '629b51e9944762bae73948171c65d09a79595cf4c771a82ebc003fbba5b24f51') { throw 'usbmmidd_v2.zip: SHA-256 mismatch' }
@@ -167,7 +169,7 @@ jobs:
           sed -i '/dpiAware/d' res/manifest.xml
           pushd ./libs/portable
           pip3 install -r requirements.txt
-          python3 ./generate.py -f ../../rustdesk/ -o . -e ../../rustdesk/rustdesk.exe
+          python3 ./generate.py -f ../../rustdesk/ -o . -e ../../rustdesk/${APP_NAME}.exe
           popd
           mkdir -p ./dist
           mv ./target/release/rustdesk-portable-packer.exe ./dist/${APP_NAME}-${VERSION}-x86_64.exe
@@ -181,7 +183,6 @@ jobs:
         continue-on-error: true
         run: |
           cp -r ./rustdesk ./rustdesk-msi
-          mv ./rustdesk-msi/rustdesk.exe ./rustdesk-msi/${{ env.APP_NAME }}.exe
           pushd ./res/msi
           python preprocess.py --arp -d ../../rustdesk-msi --app-name ${{ env.APP_NAME }} --manufacturer "Karekod Bilisim" --conn-type incoming
           nuget restore msi.sln
