@@ -6,7 +6,7 @@ import 'package:get/get.dart';
 
 bool _gosteriliyor = false;
 
-/// KAREKOD ONE: kayıtlı değilse şube kodu, şifre ve bilgisayar adı ister.
+/// Karekod DESTEK: kayıtlı değilse şube kodu, şifre ve bilgisayar adı ister.
 Future<void> karekodKayitGerekirseGoster(BuildContext context) async {
   if (!isWindows || _gosteriliyor || bind.mainKarekodIsRegistered()) return;
   _gosteriliyor = true;

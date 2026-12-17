@@ -1,4 +1,4 @@
-# KAREKOD ONE
+# Karekod DESTEK
 
 Karekod Bilişim'in müşterilerine verdiği uzak destek uygulaması. [RustDesk](https://github.com/rustdesk/rustdesk)
 1.5.5 tabanlıdır ve AGPL-3.0 lisansıyla dağıtılır (bkz. `LICENCE`). Bu depo, değiştirilmiş kaynak
@@ -8,8 +8,8 @@ kodun tamamını içerir.
 
 | Dosya | Değişiklik |
 |---|---|
-| `src/common.rs` | `apply_karekod_builtin_settings()`: uygulama adı `KAREKOD-ONE`, yalnızca gelen bağlantı modu (arayüzde sadece ID ve şifre), ID/relay sunucusu ve sunucu açık anahtarı gömülü. Her başlangıçta `load_custom_client()` içinden uygulanır. |
-| `flutter/windows/runner/Runner.rc`, `Cargo.toml`, `libs/portable/Cargo.toml` | Windows dosya bilgilerinde ürün adı "KAREKOD ONE". |
+| `src/common.rs` | `apply_karekod_builtin_settings()`: uygulama adı `KarekodDESTEK`, yalnızca gelen bağlantı modu (arayüzde sadece ID ve şifre), ID/relay sunucusu ve sunucu açık anahtarı gömülü. Her başlangıçta `load_custom_client()` içinden uygulanır. |
+| `flutter/windows/runner/Runner.rc`, `Cargo.toml`, `libs/portable/Cargo.toml` | Windows dosya bilgilerinde ürün adı "Karekod DESTEK". |
 | `res/*.ico`, `res/*.png`, `flutter/assets/icon.*`, `flutter/assets/logo.png`, `flutter/windows/runner/resources/app_icon.ico` | Karekod simgeleri, `karekod/marka/olustur.py` ile üretilir. |
 | `src/karekod.rs`, `src/flutter_ffi.rs`, `src/lib.rs`, `flutter/lib/desktop/widgets/karekod_kayit.dart`, `flutter/lib/desktop/pages/desktop_home_page.dart`, `flutter/lib/web/bridge.dart` | İlk açılışta kayıt ekranı (şube kodu, şube şifresi, bilgisayar adı). Kayıt servisine HTTPS ile gönderir (yalnızca gömülü CA'ya güvenilir), dönen PSK ile salt izleme yapan Zabbix Agent 2'yi tek UAC onayıyla kurar (`DenyKey=system.run[*]`). `KAYIT_URL` boşken ekran gösterilmez. |
 | `.github/workflows/karekod-build.yml` | Windows x64 derlemesi (portable EXE + MSI), `v*` etiketinde GitHub Releases'e yayın. Upstream'in diğer CI iş akışları kaldırıldı. |
@@ -38,7 +38,7 @@ Argüman verilmezse geçici "K" simgesi üretilir.
 
 1. `main` dalına birleştir.
 2. Etiket at: `git tag v1.5.5-k1 && git push origin v1.5.5-k1`.
-3. Actions derlemesi bitince sürüm sayfasında `KAREKOD-ONE-1.5.5-x86_64.exe`, `.msi` ve `SHA256SUMS.txt` yer alır.
+3. Actions derlemesi bitince sürüm sayfasında `KarekodDESTEK-1.5.5-x86_64.exe`, `.msi` ve `SHA256SUMS.txt` yer alır.
 
 Derlemeler imzasızdır, bu yüzden Windows SmartScreen ilk çalıştırmada uyarı gösterebilir. Bir kod imzalama
 sertifikası alınırsa iş akışına imzalama adımı eklenebilir.
