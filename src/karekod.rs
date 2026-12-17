@@ -1,4 +1,4 @@
-//! Karekod DESTEK: şube kodu ve şifresiyle cihaz kaydı, ardından salt izleme yapan
+//! KAREKOD ONE: şube kodu ve şifresiyle cihaz kaydı, ardından salt izleme yapan
 //! Zabbix Agent 2 kurulumu. Ayrıntılar: KAREKOD.md.
 use hbb_common::{
     bail,
@@ -251,7 +251,7 @@ fn program_data() -> std::path::PathBuf {
     std::path::PathBuf::from(
         std::env::var("ProgramData").unwrap_or_else(|_| "C:\\ProgramData".to_owned()),
     )
-    .join("KarekodDESTEK")
+    .join("KAREKOD-ONE")
 }
 
 #[cfg(windows)]
@@ -395,7 +395,7 @@ fn install_agent(
     let script = format!(
         r#"$ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-$dir = Join-Path $env:ProgramData 'KarekodDESTEK'
+$dir = Join-Path $env:ProgramData 'KAREKOD-ONE'
 $log = Join-Path $dir 'kurulum.log'
 function Yaz($m) {{ try {{ Add-Content -Path $log -Value ((Get-Date -Format 's') + ' ' + $m) }} catch {{}} }}
 try {{
@@ -483,7 +483,7 @@ try {{
     match status {
         Ok(s) if s.success() => Ok(()),
         Ok(_) => bail!(
-            "İzleme bileşeni kurulamadı. Ayrıntı: C:\\ProgramData\\KarekodDESTEK\\kurulum.log"
+            "İzleme bileşeni kurulamadı. Ayrıntı: C:\\ProgramData\\KAREKOD-ONE\\kurulum.log"
         ),
         Err(e) => bail!("İzleme bileşeni başlatılamadı: {}", e),
     }

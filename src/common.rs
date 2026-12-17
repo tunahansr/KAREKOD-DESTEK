@@ -2517,7 +2517,7 @@ pub fn rustdesk_interval(i: Interval) -> ThrottledInterval {
 
 // KAREKOD DESTEK: gömülü kurumsal ayarlar (bkz. KAREKOD.md).
 // Özel istemci yapılandırması (custom.txt) olmadan da her başlangıçta uygulanır.
-pub const KAREKOD_APP_NAME: &str = "KarekodDESTEK";
+pub const KAREKOD_APP_NAME: &str = "KAREKOD-ONE";
 pub const KAREKOD_RENDEZVOUS_SERVER: &str = "78.187.32.82";
 pub const KAREKOD_RELAY_SERVER: &str = "78.187.32.82";
 pub const KAREKOD_RS_PUB_KEY: &str = "t2J4X1G22fwYikoltJO+zJtojvIhD3eBgAQWqNyqaW4=";
