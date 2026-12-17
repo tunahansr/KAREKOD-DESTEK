@@ -41,11 +41,8 @@ pub fn register(sube_kodu: String, sifre: String, pc_adi: String) -> String {
 }
 
 fn register_(sube_kodu: &str, sifre: &str, pc_adi: &str) -> ResultType<()> {
-    let sube_kodu = sube_kodu.to_ascii_uppercase();
-    let sube_kodu = sube_kodu.as_str();
-    if !(4..=6).contains(&sube_kodu.len()) || !sube_kodu.chars().all(|c| c.is_ascii_alphanumeric())
-    {
-        bail!("Şube kodu 4-6 harf veya rakam olmalı.");
+    if sube_kodu.len() != 4 || !sube_kodu.chars().all(|c| c.is_ascii_digit()) {
+        bail!("Şube kodu 4 rakam olmalı.");
     }
     if sifre.len() != 5 || !sifre.chars().all(|c| c.is_ascii_digit()) {
         bail!("Şube şifresi 5 rakam olmalı.");
