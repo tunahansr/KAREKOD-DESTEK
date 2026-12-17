@@ -1,0 +1,204 @@
+//! Karekod DESTEK: şube kodu ve şifresiyle cihaz kaydı, ardından salt izleme yapan
+//! Zabbix Agent 2 kurulumu. Ayrıntılar: KAREKOD.md.
+use hbb_common::{
+    bail,
+    config::LocalConfig,
+    log,
+    serde_json::{json, Value},
+    sha2::{Digest, Sha256},
+    ResultType,
+};
+
+/// Kayıt servisi (sunucudaki karekod-kayit). Sertifikası aşağıdaki CA ile imzalıdır.
+const KAYIT_URL: &str = "";
+/// Kayıt servisinin kendi CA sertifikası (PEM). Yalnızca bu CA'ya güvenilir.
+const KAYIT_CA_PEM: &str = "";
+/// Zabbix Agent 2 (Windows amd64, OpenSSL) resmî MSI adresi ve SHA-256 özeti.
+const AGENT_MSI_URL: &str = "";
+const AGENT_MSI_SHA256: &str = "";
+
+const OPTION_HOSTID: &str = "karekod-hostid";
+const OPTION_SUBE: &str = "karekod-sube";
+
+pub fn is_registered() -> bool {
+    // Kayıt servisi tanımlı olmayan derlemede ekran gösterilmez.
+    KAYIT_URL.is_empty() || !LocalConfig::get_option(OPTION_HOSTID).is_empty()
+}
+
+pub fn default_pc_name() -> String {
+    crate::common::hostname()
+}
+
+/// Başarıda boş, hatada kullanıcıya gösterilecek Türkçe mesaj döner.
+pub fn register(sube_kodu: String, sifre: String, pc_adi: String) -> String {
+    match register_(sube_kodu.trim(), &sifre, pc_adi.trim()) {
+        Ok(()) => String::new(),
+        Err(e) => {
+            log::error!("Karekod kayıt hatası: {:?}", e);
+            e.to_string()
+        }
+    }
+}
+
+fn register_(sube_kodu: &str, sifre: &str, pc_adi: &str) -> ResultType<()> {
+    if sube_kodu.is_empty() || sifre.is_empty() || pc_adi.is_empty() {
+        bail!("Şube kodu, şifre ve bilgisayar adı boş olamaz.");
+    }
+    if KAYIT_URL.is_empty() || KAYIT_CA_PEM.is_empty() {
+        bail!("Kayıt servisi bu sürümde henüz tanımlı değil.");
+    }
+    let rustdesk_id = hbb_common::config::Config::get_id();
+    let body = json!({
+        "sube_kodu": sube_kodu,
+        "sifre": sifre,
+        "pc_adi": pc_adi,
+        "rustdesk_id": rustdesk_id,
+        "yerel_ip": local_ip(),
+        "isletim_sistemi": hbb_common::whoami::distro(),
+    });
+
+    let ca = reqwest::Certificate::from_pem(KAYIT_CA_PEM.as_bytes())?;
+    let client = reqwest::blocking::Client::builder()
+        .use_rustls_tls()
+        .tls_built_in_root_certs(false)
+        .add_root_certificate(ca)
+        .timeout(std::time::Duration::from_secs(20))
+        .build()?;
+    let resp = match client.post(KAYIT_URL).json(&body).send() {
+        Ok(r) => r,
+        Err(e) => {
+            log::error!("Kayıt servisine bağlanılamadı: {:?}", e);
+            bail!("Sunucuya bağlanılamadı. İnternet bağlantınızı kontrol edin.");
+        }
+    };
+    let status = resp.status().as_u16();
+    let v: Value = resp.json().unwrap_or(Value::Null);
+    if status != 200 {
+        let hata = v["hata"].as_str().unwrap_or("Kayıt başarısız oldu.");
+        bail!("{}", hata);
+    }
+    let hostid = match &v["hostid"] {
+        Value::String(s) => s.clone(),
+        Value::Number(n) => n.to_string(),
+        _ => String::new(),
+    };
+    let token = v["cihaz_token"].as_str().unwrap_or_default();
+    let psk_identity = v["psk_identity"].as_str().unwrap_or_default();
+    let psk = v["psk"].as_str().unwrap_or_default();
+    let zabbix = v["zabbix_sunucu"].as_str().unwrap_or_default();
+    if hostid.is_empty() || token.is_empty() || psk.is_empty() || zabbix.is_empty() {
+        bail!("Sunucudan eksik yanıt geldi.");
+    }
+    if !psk.chars().all(|c| c.is_ascii_hexdigit()) || psk.len() < 32 {
+        bail!("Sunucudan geçersiz anahtar geldi.");
+    }
+
+    install_agent(&rustdesk_id, token, psk_identity, psk, zabbix)?;
+    LocalConfig::set_option(OPTION_HOSTID.to_owned(), hostid);
+    LocalConfig::set_option(OPTION_SUBE.to_owned(), sube_kodu.to_owned());
+    Ok(())
+}
+
+fn local_ip() -> String {
+    std::net::UdpSocket::bind("0.0.0.0:0")
+        .and_then(|s| {
+            s.connect("78.187.32.82:21116")?;
+            s.local_addr()
+        })
+        .map(|a| a.ip().to_string())
+        .unwrap_or_default()
+}
+
+fn ps_quote(s: &str) -> String {
+    format!("'{}'", s.replace('\'', "''"))
+}
+
+/// Agent'ı tek bir yönetici onayıyla (UAC) kurar. Gizli değerler yalnızca kullanıcının
+/// kendi %TEMP% klasöründeki betikte durur ve betik kendini siler.
+#[cfg(windows)]
+fn install_agent(
+    rustdesk_id: &str,
+    token: &str,
+    psk_identity: &str,
+    psk: &str,
+    zabbix: &str,
+) -> ResultType<()> {
+    if AGENT_MSI_URL.is_empty() || AGENT_MSI_SHA256.is_empty() {
+        bail!("İzleme bileşeni bu sürümde henüz tanımlı değil.");
+    }
+    let script = format!(
+        r#"$ErrorActionPreference = 'Stop'
+try {{
+  $dir = Join-Path $env:ProgramData 'KarekodDESTEK'
+  New-Item -ItemType Directory -Force -Path $dir | Out-Null
+  icacls $dir /inheritance:r /grant:r 'SYSTEM:(OI)(CI)F' 'Administrators:(OI)(CI)F' | Out-Null
+  Set-Content -Path (Join-Path $dir 'cihaz.json') -Encoding UTF8 -Value (@{{ cihaz_token = {token}; rustdesk_id = {id} }} | ConvertTo-Json)
+  $msi = Join-Path $dir 'zabbix_agent2.msi'
+  Invoke-WebRequest -UseBasicParsing -Uri {url} -OutFile $msi
+  if ((Get-FileHash $msi -Algorithm SHA256).Hash -ne {sha}) {{ throw 'MSI özeti uyuşmuyor' }}
+  $agentDir = Join-Path $env:ProgramFiles 'Zabbix Agent 2'
+  New-Item -ItemType Directory -Force -Path $agentDir | Out-Null
+  $pskFile = Join-Path $agentDir 'karekod.psk'
+  Set-Content -Path $pskFile -Value {psk} -NoNewline -Encoding ASCII
+  icacls $pskFile /inheritance:r /grant:r 'SYSTEM:F' 'Administrators:F' | Out-Null
+  $msiArgs = @('/i', $msi, '/qn', '/norestart',
+    'SERVER=127.0.0.1', ('SERVERACTIVE=' + {zabbix}), ('HOSTNAME=PC-' + {id}),
+    'ENABLEPATH=0', 'TLSCONNECT=psk', 'TLSACCEPT=psk',
+    ('TLSPSKIDENTITY=' + {pskid}), ('TLSPSKFILE=' + $pskFile))
+  $p = Start-Process msiexec.exe -ArgumentList $msiArgs -Wait -PassThru
+  if ($p.ExitCode -ne 0 -and $p.ExitCode -ne 3010) {{ throw ('msiexec ' + $p.ExitCode) }}
+  $conf = Join-Path $agentDir 'zabbix_agent2.conf'
+  if (-not (Select-String -Path $conf -Pattern '^DenyKey=system.run' -Quiet)) {{
+    Add-Content -Path $conf -Value "`r`nDenyKey=system.run[*]"
+  }}
+  Restart-Service 'Zabbix Agent 2'
+  Remove-Item $msi -Force
+  exit 0
+}} catch {{
+  Add-Content -Path (Join-Path $env:ProgramData 'KarekodDESTEK\kurulum.log') -Value $_.ToString()
+  exit 1
+}} finally {{
+  Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue
+}}
+"#,
+        token = ps_quote(token),
+        id = ps_quote(rustdesk_id),
+        url = ps_quote(AGENT_MSI_URL),
+        sha = ps_quote(&AGENT_MSI_SHA256.to_uppercase()),
+        psk = ps_quote(psk),
+        zabbix = ps_quote(zabbix),
+        pskid = ps_quote(psk_identity),
+    );
+    let mut name = Sha256::new();
+    name.update(rustdesk_id.as_bytes());
+    name.update(std::process::id().to_le_bytes());
+    let path = std::env::temp_dir().join(format!(
+        "karekod-{}.ps1",
+        hex::encode(&name.finalize()[..6])
+    ));
+    std::fs::write(&path, script)?;
+    let launcher = format!(
+        "$p = Start-Process powershell.exe -Verb RunAs -Wait -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File',{}; exit $p.ExitCode",
+        ps_quote(&path.to_string_lossy())
+    );
+    let status = std::process::Command::new("powershell.exe")
+        .args([
+            "-NoProfile",
+            "-WindowStyle",
+            "Hidden",
+            "-Command",
+            launcher.as_str(),
+        ])
+        .status();
+    let _ = std::fs::remove_file(&path);
+    match status {
+        Ok(s) if s.success() => Ok(()),
+        Ok(_) => bail!("İzleme bileşeni kurulamadı. Yönetici onayı verildiğinden emin olun."),
+        Err(e) => bail!("İzleme bileşeni başlatılamadı: {}", e),
+    }
+}
+
+#[cfg(not(windows))]
+fn install_agent(_: &str, _: &str, _: &str, _: &str, _: &str) -> ResultType<()> {
+    bail!("İzleme bileşeni yalnızca Windows'ta kurulabilir.");
+}

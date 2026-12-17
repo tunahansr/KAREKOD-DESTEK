@@ -1708,6 +1708,22 @@ class RustdeskImpl {
     return false;
   }
 
+  bool mainKarekodIsRegistered({dynamic hint}) {
+    return true;
+  }
+
+  String mainKarekodDefaultPcName({dynamic hint}) {
+    return '';
+  }
+
+  Future<String> mainKarekodRegister(
+      {required String subeKodu,
+      required String sifre,
+      required String pcAdi,
+      dynamic hint}) {
+    return Future.value('');
+  }
+
   bool isCustomClient({dynamic hint}) {
     // is_custom_client() checks if app name is not "RustDesk"
     return mainGetAppNameSync(hint: hint) != "RustDesk";

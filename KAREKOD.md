@@ -11,6 +11,7 @@ kodun tamamını içerir.
 | `src/common.rs` | `apply_karekod_builtin_settings()`: uygulama adı `KarekodDESTEK`, yalnızca gelen bağlantı modu (arayüzde sadece ID ve şifre), ID/relay sunucusu ve sunucu açık anahtarı gömülü. Her başlangıçta `load_custom_client()` içinden uygulanır. |
 | `flutter/windows/runner/Runner.rc`, `Cargo.toml`, `libs/portable/Cargo.toml` | Windows dosya bilgilerinde ürün adı "Karekod DESTEK". |
 | `res/*.ico`, `res/*.png`, `flutter/assets/icon.*`, `flutter/assets/logo.png`, `flutter/windows/runner/resources/app_icon.ico` | Karekod simgeleri, `karekod/marka/olustur.py` ile üretilir. |
+| `src/karekod.rs`, `src/flutter_ffi.rs`, `src/lib.rs`, `flutter/lib/desktop/widgets/karekod_kayit.dart`, `flutter/lib/desktop/pages/desktop_home_page.dart`, `flutter/lib/web/bridge.dart` | İlk açılışta kayıt ekranı (şube kodu, şube şifresi, bilgisayar adı). Kayıt servisine HTTPS ile gönderir (yalnızca gömülü CA'ya güvenilir), dönen PSK ile salt izleme yapan Zabbix Agent 2'yi tek UAC onayıyla kurar (`DenyKey=system.run[*]`). `KAYIT_URL` boşken ekran gösterilmez. |
 | `.github/workflows/karekod-build.yml` | Windows x64 derlemesi (portable EXE + MSI), `v*` etiketinde GitHub Releases'e yayın. Upstream'in diğer CI iş akışları kaldırıldı. |
 
 Uygulama içindeki metinlerde "RustDesk" kelimesi çalışma anında uygulama adıyla değiştirilir (`src/lang.rs`).
@@ -52,5 +53,5 @@ Flutter değerleri upstream'in `flutter-build.yml` dosyasıyla eşitlenir.
 
 - Uygulama içi otomatik güncelleme: bu deponun GitHub sürümlerinden. RustDesk'in güncelleyicisi özel
   istemcilerde kapalıdır, bu yüzden ayrı bir adım olarak eklenecek.
-- 6 haneli tek kullanımlık kayıt kodu ve panele otomatik cihaz kaydı.
+- Kayıt servisi adresi, CA sertifikası ve Agent MSI adresi/özeti `src/karekod.rs` sabitlerine girilecek.
 - RMM özellikleri (sürücü, yazıcı, güncelleme yönetimi), kademeli olarak.
