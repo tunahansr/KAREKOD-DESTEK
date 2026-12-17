@@ -41,8 +41,17 @@ pub fn register(sube_kodu: String, sifre: String, pc_adi: String) -> String {
 }
 
 fn register_(sube_kodu: &str, sifre: &str, pc_adi: &str) -> ResultType<()> {
-    if sube_kodu.is_empty() || sifre.is_empty() || pc_adi.is_empty() {
-        bail!("Şube kodu, şifre ve bilgisayar adı boş olamaz.");
+    let sube_kodu = sube_kodu.to_ascii_uppercase();
+    let sube_kodu = sube_kodu.as_str();
+    if !(4..=6).contains(&sube_kodu.len()) || !sube_kodu.chars().all(|c| c.is_ascii_alphanumeric())
+    {
+        bail!("Şube kodu 4-6 harf veya rakam olmalı.");
+    }
+    if sifre.len() != 5 || !sifre.chars().all(|c| c.is_ascii_digit()) {
+        bail!("Şube şifresi 5 rakam olmalı.");
+    }
+    if pc_adi.is_empty() {
+        bail!("Bilgisayar adı boş olamaz.");
     }
     if KAYIT_URL.is_empty() || KAYIT_CA_PEM.is_empty() {
         bail!("Kayıt servisi bu sürümde henüz tanımlı değil.");

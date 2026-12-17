@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:get/get.dart';
@@ -44,6 +45,14 @@ class _KarekodKayitDialogState extends State<_KarekodKayitDialog> {
 
   Future<void> _kaydet() async {
     if (_bekliyor) return;
+    if (!RegExp(r'^[A-Z0-9]{4,6}$').hasMatch(_sube.text)) {
+      setState(() => _hata = 'Şube kodu 4-6 harf veya rakam olmalı.');
+      return;
+    }
+    if (!RegExp(r'^[0-9]{5}$').hasMatch(_sifre.text)) {
+      setState(() => _hata = 'Şube şifresi 5 rakam olmalı.');
+      return;
+    }
     setState(() {
       _bekliyor = true;
       _hata = '';
@@ -62,11 +71,18 @@ class _KarekodKayitDialogState extends State<_KarekodKayitDialog> {
   }
 
   Widget _alan(String etiket, TextEditingController c,
-      {bool gizli = false, bool odak = false}) {
+      {bool gizli = false,
+      bool odak = false,
+      int? maxLength,
+      List<TextInputFormatter>? formatters,
+      TextInputType? klavye}) {
     return TextField(
       controller: c,
       obscureText: gizli,
       autofocus: odak,
+      maxLength: maxLength,
+      inputFormatters: formatters,
+      keyboardType: klavye,
       enabled: !_bekliyor,
       decoration: InputDecoration(labelText: etiket),
       onSubmitted: (_) => _kaydet(),
@@ -86,8 +102,18 @@ class _KarekodKayitDialogState extends State<_KarekodKayitDialog> {
             const Text(
                 'Karekod Bilişim\'in verdiği şube kodunu ve şifresini girin.')
                 .marginOnly(bottom: 12),
-            _alan('Şube kodu', _sube, odak: true),
-            _alan('Şube şifresi', _sifre, gizli: true),
+            _alan('Şube kodu', _sube,
+                odak: true,
+                maxLength: 6,
+                formatters: [
+                  FilteringTextInputFormatter.allow(RegExp(r'[A-Za-z0-9]')),
+                  _BuyukHarf(),
+                ]),
+            _alan('Şube şifresi (5 rakam)', _sifre,
+                gizli: true,
+                maxLength: 5,
+                klavye: TextInputType.number,
+                formatters: [FilteringTextInputFormatter.digitsOnly]),
             _alan('Bilgisayar adı', _pc),
             if (_hata.isNotEmpty)
               Text(_hata, style: const TextStyle(color: Colors.red)),
@@ -103,5 +129,13 @@ class _KarekodKayitDialogState extends State<_KarekodKayitDialog> {
         ),
       ],
     );
+  }
+}
+
+class _BuyukHarf extends TextInputFormatter {
+  @override
+  TextEditingValue formatEditUpdate(
+      TextEditingValue oldValue, TextEditingValue newValue) {
+    return newValue.copyWith(text: newValue.text.toUpperCase());
   }
 }
