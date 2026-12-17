@@ -10,9 +10,23 @@ use hbb_common::{
 };
 
 /// Kayıt servisi (sunucudaki karekod-kayit). Sertifikası aşağıdaki CA ile imzalıdır.
-const KAYIT_URL: &str = "";
-/// Kayıt servisinin kendi CA sertifikası (PEM). Yalnızca bu CA'ya güvenilir.
-const KAYIT_CA_PEM: &str = "";
+/// İkinci adres, dış IP'ye ofis içinden ulaşılamadığında kullanılır.
+const KAYIT_URL: &str = "https://78.187.32.82:8443/kayit/api/cihaz";
+const KAYIT_URL_LAN: &str = "https://192.168.1.152:8443/kayit/api/cihaz";
+/// Kayıt servisinin kendi CA sertifikası (Karekod Kayit CA, EC P-256, 2036'ya kadar).
+/// SHA-256: B4:66:A9:29:3F:DA:80:85:28:1D:2C:81:82:23:63:97:CF:4F:0F:F7:EC:0C:77:4A:8A:72:F2:09:BF:A0:A1:C1
+const KAYIT_CA_PEM: &str = "-----BEGIN CERTIFICATE-----
+MIIB0jCCAXigAwIBAgIUXjxyDOpOTH+LxQ47yMpb/dlYPTQwCgYIKoZIzj0EAwIw
+NTEYMBYGA1UECgwPS2FyZWtvZCBCaWxpc2ltMRkwFwYDVQQDDBBLYXJla29kIEth
+eWl0IENBMB4XDTI2MTIxNzExMTUwMVoXDTM2MTIxNDExMTUwMVowNTEYMBYGA1UE
+CgwPS2FyZWtvZCBCaWxpc2ltMRkwFwYDVQQDDBBLYXJla29kIEtheWl0IENBMFkw
+EwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEIjQNSjkuI58EGF7bTRlyllIoUbsFLQf9
+UVAJ7XKfZXIV04ohrPTDldw6gi+g35U7urAogZJCD9/9YlSUYWitIqNmMGQwHQYD
+VR0OBBYEFCxzTr9CQKXj2VQ3xgfpgORfNMAiMB8GA1UdIwQYMBaAFCxzTr9CQKXj
+2VQ3xgfpgORfNMAiMBIGA1UdEwEB/wQIMAYBAf8CAQAwDgYDVR0PAQH/BAQDAgEG
+MAoGCCqGSM49BAMCA0gAMEUCIFS2gjMikIGDU6fI7d84ZSAEzFQ2RZlRuHeMqoZJ
+mvCUAiEAx3BCTdtc/BtW0llvztjicM/w68wQA4sbNR1+Lxa4oB0=
+-----END CERTIFICATE-----\n";
 /// Zabbix Agent 2 (Windows amd64, OpenSSL) resmî MSI adresi ve SHA-256 özeti.
 const AGENT_MSI_URL: &str = "";
 const AGENT_MSI_SHA256: &str = "";
@@ -21,8 +35,8 @@ const OPTION_HOSTID: &str = "karekod-hostid";
 const OPTION_SUBE: &str = "karekod-sube";
 
 pub fn is_registered() -> bool {
-    // Kayıt servisi tanımlı olmayan derlemede ekran gösterilmez.
-    KAYIT_URL.is_empty() || !LocalConfig::get_option(OPTION_HOSTID).is_empty()
+    // Agent MSI tanımlı olmayan derlemede ekran gösterilmez.
+    AGENT_MSI_URL.is_empty() || !LocalConfig::get_option(OPTION_HOSTID).is_empty()
 }
 
 pub fn default_pc_name() -> String {
@@ -75,6 +89,16 @@ fn register_(sube_kodu: &str, sifre: &str, pc_adi: &str) -> ResultType<()> {
         .build()?;
     let resp = match client.post(KAYIT_URL).json(&body).send() {
         Ok(r) => r,
+        Err(e) if e.is_connect() || e.is_timeout() => {
+            log::warn!("Kayıt servisine dış adresten ulaşılamadı: {:?}", e);
+            match client.post(KAYIT_URL_LAN).json(&body).send() {
+                Ok(r) => r,
+                Err(e) => {
+                    log::error!("Kayıt servisine bağlanılamadı: {:?}", e);
+                    bail!("Sunucuya bağlanılamadı. İnternet bağlantınızı kontrol edin.");
+                }
+            }
+        }
         Err(e) => {
             log::error!("Kayıt servisine bağlanılamadı: {:?}", e);
             bail!("Sunucuya bağlanılamadı. İnternet bağlantınızı kontrol edin.");
